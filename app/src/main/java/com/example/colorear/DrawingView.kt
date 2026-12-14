@@ -7,14 +7,15 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.min
 
 /**
- * Muestra un dibujo y deja pintar con el dedo (como un plumón).
- * La pintura se recorta a cada parte del dibujo, así que nunca se sale del
- * contorno y cada parte siempre se pinta con su propio color.
+ * Muestra el nombre (arriba) y el dibujo, y deja pintar con el dedo como un plumón.
+ * La pintura se recorta a cada parte (y a cada letra), así que nunca se sale
+ * del contorno y cada parte siempre se pinta con su propio color.
  */
 class DrawingView(context: Context) : View(context) {
 
@@ -24,6 +25,15 @@ class DrawingView(context: Context) : View(context) {
     private var bitmapCanvas: Canvas? = null
     private var lastX = 0f
     private var lastY = 0f
+
+    private val rainbow = intArrayOf(
+        Color.rgb(229, 57, 53),
+        Color.rgb(251, 140, 0),
+        Color.rgb(255, 214, 0),
+        Color.rgb(67, 160, 71),
+        Color.rgb(66, 165, 245),
+        Color.rgb(171, 71, 188)
+    )
 
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -36,6 +46,11 @@ class DrawingView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }
+
+    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
     }
 
     fun setDrawing(d: Drawing) {
@@ -53,7 +68,7 @@ class DrawingView(context: Context) : View(context) {
         if (w > 0 && h > 0) {
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bitmapCanvas = Canvas(bitmap!!)
-            marker.strokeWidth = min(w, h) * 0.07f
+            marker.strokeWidth = min(w, h) * 0.06f
             outline.strokeWidth = min(w, h) * 0.008f + 3f
             rebuild()
         }
@@ -62,16 +77,48 @@ class DrawingView(context: Context) : View(context) {
     private fun rebuild() {
         val d = drawing ?: return
         if (width == 0 || height == 0) return
-        val side = min(width, height) * 0.92f
+
+        // Espacio: nombre arriba + dibujo cuadrado debajo, centrados en la pantalla
+        val side = min(width * 0.92f, height * 0.74f)
+        val titleH = side * 0.24f
+        val gap = side * 0.04f
+        val top = (height - (titleH + gap + side)) / 2f
+        val left = (width - side) / 2f
+
+        val list = ArrayList<Pair<Path, Int>>()
+
+        // --- Letras del nombre (cada letra de un color) ---
+        titlePaint.textSize = titleH
+        val maxW = width * 0.92f
+        val tw = titlePaint.measureText(d.name)
+        if (tw > maxW) titlePaint.textSize = titlePaint.textSize * maxW / tw
+        val total = titlePaint.measureText(d.name)
+        val x0 = (width - total) / 2f
+        val baseline = top + titleH * 0.9f
+        var k = 0
+        for (i in d.name.indices) {
+            if (d.name[i] == ' ') continue
+            val p = Path()
+            titlePaint.getTextPath(
+                d.name, i, i + 1,
+                x0 + titlePaint.measureText(d.name, 0, i), baseline, p
+            )
+            list.add(p to rainbow[k % rainbow.size])
+            k++
+        }
+
+        // --- Partes del dibujo ---
         val m = Matrix().apply {
             setScale(side / 100f, side / 100f)
-            postTranslate((width - side) / 2f, (height - side) / 2f)
+            postTranslate(left, top + titleH + gap)
         }
-        shapes = d.parts.map { part ->
+        for (part in d.parts) {
             val p = Path()
             part.path.transform(m, p)
-            p to part.color
+            list.add(p to part.color)
         }
+
+        shapes = list
         bitmap?.eraseColor(Color.TRANSPARENT)
         invalidate()
     }
